@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>SiddhuOS</title>
+<style>
+:root{--bg:#fdf6ee;--card:#ffffff;--ink:#2b2140;--mute:#8b7fa3;--line:#efe6dc;--accent:#5b21b6;--a1:#5b21b6;--a2:#ff8a65;--a3:#34c79a;--a4:#ffb703;--a5:#4cc9f0}
+[data-theme=dark]{--bg:#140f22;--card:#211a33;--ink:#f5f1ff;--mute:#a99dc7;--line:#342a4d;--accent:#a78bfa}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
+header.top{display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.btn{background:var(--accent);color:var(--bg);border:0;border-radius:999px;padding:8px 14px;cursor:pointer;font:600 14px system-ui}
+.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:14px;margin-bottom:12px;box-shadow:0 8px 24px rgba(90,60,160,.08)}
+.card>b:first-child{color:var(--accent)}
+.bar{height:8px;border-radius:6px;background:var(--line);overflow:hidden}.bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--a1),var(--a2))}
+.tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;background:var(--a3);color:#fff;margin-left:4px}
+input,select,textarea{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px;font:inherit;width:100%;margin:4px 0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.wrapg{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.mute{color:var(--mute);font-size:13px}
+.drawer{position:fixed;top:0;left:-260px;width:240px;height:100%;background:var(--card);border-right:1px solid var(--line);transition:left .2s;z-index:10;padding:16px}
+.drawer.open{left:0}
+.drawer button{display:block;width:100%;text-align:left;background:none;border:0;color:var(--ink);padding:12px;font-size:16px;border-radius:10px;cursor:pointer}
+.pills{display:none;gap:6px;background:var(--bg);padding:4px;border-radius:999px}
+.pills button{background:none;border:0;color:var(--ink);padding:7px 13px;border-radius:999px;cursor:pointer}
+.pills button.on{background:var(--accent);color:var(--bg)}
+.side{display:none}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.day{min-height:70px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px;text-align:left;font-size:12px;overflow:hidden}
+.day.now{border-color:var(--accent)}
+.chip{background:linear-gradient(90deg,var(--a1),var(--a2));color:#fff;border-radius:6px;padding:2px 4px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+main{padding:14px}
+@media(min-width:900px){
+ .menuBtn{display:none}
+ .pills{display:flex}
+ .wrap{display:grid;grid-template-columns:260px 1fr;gap:16px;padding:14px;max-width:1400px;margin:auto}
+ .side{display:block}
+ main{padding:0}
+ .drawer{display:none}
+}
+</style><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script></head>
+<body>
+<header class="top">
+ <button class="btn ghost menuBtn" onclick="drawerOpen(true)">☰</button>
+ <strong style="color:var(--accent)">SiddhuOS</strong>
+ <nav class="pills" id="pills"></nav>
+ <span style="flex:1"></span>
+ <button class="btn ghost" onclick="toggleTheme()">Dark / Light</button>
+ <button class="btn ghost" onclick="voice()">🎙 Voice</button>
+</header>
+<div id="drawer" class="drawer"></div>
+<div class="wrap"><aside class="side" id="side"></aside><main id="view"></main></div>
+<script>
+const KEY='siddhuos-v1';
+const PAGES=[['today','Today'],['calendar','Calendar'],['tasks','Tasks'],['money','Money'],['train','Train'],['sports','Sports'],['study','Study hub'],['tourney','Tournaments'],['shop','Shopping'],['subs','Subscriptions'],['wish','Wishlist'],['goals','Goals'],['capture','Capture'],['search','Search'],['backup','Backup']];
+let page='today', calView='month', calMonth=new Date(), W=null, restEnd=0;
+
+const uid=()=>Math.random().toString(36).slice(2,10);
+const iso=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
+const today=()=>iso(new Date());
+const inr=n=>'₹'+Math.round(Number(n)||0).toLocaleString('en-IN');
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const v=id=>document.getElementById(id).value;
+const fmt=ms=>{const s=Math.floor(ms/1000);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+
+function seed(){return{accounts:{upi:0,cash:0},tx:[],budgets:{Food:4000,Travel:1500,Fun:1000,Gym:2000},
+ events:[{id:uid(),date:today(),time:'10:00',title:'Team meeting',kind:'Event'}],
+ tasks:[{id:uid(),text:'Finish valuation section 6',done:false,date:'',pri:'High',cat:'Study'}],
+ workouts:[],routines:[{name:'Push day',exs:['Bench press','Overhead press','Triceps extension']}],
+ sports:[],notes:[{id:uid(),text:'Sample capture note',done:false}],friends:[],
+ goals:[{id:uid(),name:'Bench press 80 kg',target:80,cur:70}],theme:'light'}}
+let S=JSON.parse(localStorage.getItem(KEY)||'null')||seed();
+['study','shop','subs','wish'].forEach(k=>S[k]=S[k]||[]);S.tourney=S.tourney||{teams:[],matches:[]};S.goals.forEach(g=>g.ms=g.ms||[]);
+function save(){S.updated=new Date().toISOString();localStorage.setItem(KEY,JSON.stringify(S));if(USER){clearTimeout(pushT);pushT=setTimeout(pushCloud,800)}render()}
+function applyTheme(){document.documentElement.dataset.theme=S.theme||'light'}
+function toggleTheme(){S.theme=S.theme==='dark'?'light':'dark';save()}
+function go(p){page=p;drawerOpen(false);render()}
+function drawerOpen(o){document.getElementById('drawer').classList.toggle('open',o)}
+function delBy(list,id){S[list]=S[list].filter(x=>x.id!==id);save()}
+
+function bal(a){let b=S.accounts[a]||0;S.tx.forEach(t=>{
+ if(t.type==='income'&&t.acc===a)b+=t.amount;
+ if(t.type==='expense'&&t.acc===a)b-=t.amount;
+ if(t.type==='transfer'){if(t.from===a)b-=t.amount;if(t.to===a)b+=t.amount}});return b}
+function spentIn(cat,ym){return S.tx.filter(t=>t.type==='expense'&&t.cat===cat&&t.date.startsWith(ym)).reduce((s,t)=>s+t.amount,0)}
+function bestW(n){let b=0;S.workouts.forEach(w=>w.exs.forEach(e=>{if(e.name.toLowerCase()===n.toLowerCase())e.sets.forEach(s=>{if(s.w>b)b=s.w})}));return b}
+
+/* ---------- Today ---------- */
+function pToday(){
+ const d=today(),h=new Date().getHours(),g=h<12?'Good morning':h<17?'Good afternoon':'Good evening';
+ const ev=S.events.filter(e=>e.date===d).sort((a,b)=>a.time.localeCompare(b.time));
+ const tk=S.tasks.filter(t=>!t.done).slice(0,5);
+ const ex=S.tx.filter(t=>t.type==='expense').slice(-5).reverse();
+ const wk=S.workouts.slice(-2).reverse();
+ return `<h2 style="margin:4px 0">${g}, Sid</h2><p class="mute">${new Date().toDateString()}</p>
+ <div class="card"><b>Quick actions</b><div class="wrapg"><button class="btn" onclick="go('money')">+ Expense</button><button class="btn ghost" onclick="go('calendar')">+ Event</button><button class="btn ghost" onclick="go('train')">Log workout</button><button class="btn ghost" onclick="go('capture')">Capture</button></div></div>
+ <div class="card"><b>Schedule today</b>${ev.map(e=>`<div class="row"><span>${esc(e.time)} ${esc(e.title)}</span><span class="mute">${esc(e.kind)}</span></div>`).join('')||'<p class="mute">Nothing scheduled.</p>'}</div>
+ <div class="card"><b>Money</b><div class="two"><div><div class="mute">UPI</div><h3>${inr(bal('upi'))}</h3></div><div><div class="mute">Cash</div><h3>${inr(bal('cash'))}</h3></div></div></div>
+ <div class="card"><b>Pending tasks</b>${tk.map(t=>`<div class="row"><span>${esc(t.text)}</span><span class="mute">${t.pri!=='None'?esc(t.pri):''}</span></div>`).join('')||'<p class="mute">All clear.</p>'}</div>
+ <div class="card"><b>Recent spending</b>${ex.map(t=>`<div class="row"><span>${esc(t.cat)} ${esc(t.note)}</span><span>-${inr(t.amount)}</span></div>`).join('')||'<p class="mute">No spending yet.</p>'}</div>
+ <div class="card"><b>Recent workouts</b>${wk.map(w=>`<div class="row"><span>${w.date} · ${esc(w.name)}</span><span class="mute">${w.exs.length} exercises</span></div>`).join('')||'<p class="mute">No workouts yet.</p>'}</div>
+ <div class="card"><b>Goals</b>${S.goals.map(g=>`<div class="row"><span>${esc(g.name)}</span><span>${goalPct(g)}%</span></div>`).join('')}</div>
+ <div class="card"><b>Weekly review</b><p class="mute">Sunday check: what got done, what slipped, one change for next week.</p></div>`;
+}
+
+/* ---------- Calendar ---------- */
+function pCal(){
+ const y=calMonth.getFullYear(),m=calMonth.getMonth(),days=new Date(y,m+1,0).getDate(),pad=(new Date(y,m,1).getDay()+6)%7;
+ let cells='';for(let i=0;i<pad;i++)cells+='<div></div>';
+ for(let d=1;d<=days;d++){
+  const k=`${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+  const es=S.events.filter(e=>e.date===k);
+  cells+=`<div class="day ${k===today()?'now':''}"><small>${d}</small>${es.map(e=>`<div class="chip">${esc(e.time)} ${esc(e.title)}</div>`).join('')}</div>`;
+ }
+ return `<div class="row"><button class="btn ghost" onclick="calMonth.setMonth(calMonth.getMonth()-1);render()">‹</button><b>${calMonth.toLocaleString('en',{month:'long',year:'numeric'})}</b><button class="btn ghost" onclick="calMonth.setMonth(calMonth.getMonth()+1);render()">›</button></div>
+ <div class="cal" style="margin:10px 0">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x=>`<div class="mute">${x}</div>`).join('')}${cells}</div>
+ <div class="card"><b>Add event</b><input id="ev-t" placeholder="Title (study deadline, padel session, etc.)">
+ <div class="two"><input id="ev-d" type="date" value="${today()}"><input id="ev-tm" type="time" value="18:00"></div>
+ <select id="ev-k"><option>Event</option><option>Study deadline</option><option>Sport session</option><option>Appointment</option></select>
+ <button class="btn" onclick="addEvent()">Save event</button></div>`;
+}
+function addEvent(){const t=v('ev-t').trim();if(!t)return;S.events.push({id:uid(),date:v('ev-d'),time:v('ev-tm'),title:t,kind:v('ev-k')});save()}
+
+/* ---------- Tasks ---------- */
+function pTasks(){
+ return `<div class="card"><b>Add task</b><input id="tt" placeholder="Task (no due date needed)">
+ <div class="two"><input id="td" type="date"><select id="tp"><option>None</option><option>Low</option><option>Medium</option><option>High</option></select></div>
+ <input id="tc" placeholder="Category (optional)"><button class="btn" onclick="addTask()">Add</button></div>`+
+ (S.tasks.map(t=>`<div class="row"><span><input type="checkbox" ${t.done?'checked':''} onchange="togTask('${t.id}')"> ${t.done?'<s>':''}${esc(t.text)}${t.done?'</s>':''} <span class="mute">${t.pri!=='None'?esc(t.pri):''} ${esc(t.cat)} ${esc(t.date)}</span></span><button class="btn ghost" onclick="delBy('tasks','${t.id}')">✕</button></div>`).join('')||'<p class="mute">No tasks.</p>');
+}
+function addTask(){const t=v('tt').trim();if(!t)return;S.tasks.push({id:uid(),text:t,done:false,date:v('td'),pri:v('tp'),cat:v('tc')});save()}
+function togTask(id){const t=S.tasks.find(x=>x.id===id);t.done=!t.done;save()}
+
+/* ---------- Money ---------- */
+function pMoney(){
+ const ym=today().slice(0,7),cats=Object.keys(S.budgets).concat(['Other']);
+ const budgets=Object.keys(S.budgets).map(c=>{const sp=spentIn(c,ym),pct=Math.min(100,sp/S.budgets[c]*100||0);
+  return `<div class="row"><span>${esc(c)}</span><span>${inr(sp)} / ${inr(S.budgets[c])}</span></div><div style="height:6px;background:var(--line);border-radius:4px"><div style="height:6px;width:${pct}%;background:var(--ink);border-radius:4px"></div></div>`}).join('');
+ const hist=S.tx.slice().reverse().slice(0,30).map(t=>`<div class="row"><span>${t.date.slice(5)} ${t.type==='transfer'?'Transfer '+t.from+' → '+t.to:esc(t.cat)+' '+esc(t.sub)+' '+esc(t.note)} <span class="mute">${t.acc||''}</span></span><span>${t.type==='expense'?'-':t.type==='income'?'+':''}${inr(t.amount)} <button class="btn ghost" onclick="delBy('tx','${t.id}')">✕</button></span></div>`).join('')||'<p class="mute">No transactions.</p>';
+ const friends=S.friends.map(f=>`<div class="row"><span>${esc(f.name)} <span class="mute">${f.dir==='owed'?'owes you':'you owe'}${f.settled?' · settled':''}</span></span><span>${inr(f.amount)} ${f.settled?'':`<button class="btn ghost" onclick="settle('${f.id}')">Settle</button>`}</span></div>`).join('')||'<p class="mute">No friend balances.</p>';
+ return `<div class="card"><b>Balances</b><div class="two"><div><div class="mute">UPI</div><h3>${inr(bal('upi'))}</h3></div><div><div class="mute">Cash</div><h3>${inr(bal('cash'))}</h3></div></div>
+ <div class="two"><input id="ob-u" type="number" placeholder="UPI opening ₹"><input id="ob-c" type="number" placeholder="Cash opening ₹"></div><button class="btn ghost" onclick="setOpening()">Save opening balances</button></div>
+ <div class="card"><b>Add income or expense</b>
+ <div class="two"><select id="mt"><option value="expense">Expense</option><option value="income">Income</option></select><input id="ma" type="number" placeholder="Amount ₹"></div>
+ <div class="two"><select id="mac"><option value="upi">UPI</option><option value="cash">Cash</option></select><select id="mc">${cats.map(c=>`<option>${esc(c)}</option>`).join('')}</select></div>
+ <input id="ms" placeholder="Subcategory (optional)"><input id="mn" placeholder="Note (optional)"><button class="btn" onclick="addMoney()">Save</button></div>
+ <div class="card"><b>Transfer between UPI and cash</b><div class="two"><select id="tf"><option value="upi">UPI</option><option value="cash">Cash</option></select><select id="tto"><option value="cash">Cash</option><option value="upi">UPI</option></select></div>
+ <input id="tam" type="number" placeholder="Amount ₹"><button class="btn ghost" onclick="addTransfer()">Transfer</button></div>
+ <div class="card"><b>Budgets this month</b>${budgets}</div>
+ <div class="card"><b>Friends</b><div class="two"><input id="fn" placeholder="Name"><input id="fa" type="number" placeholder="Amount ₹"></div>
+ <div class="wrapg"><select id="fd"><option value="owed">They owe me</option><option value="owe">I owe them</option></select><button class="btn ghost" onclick="addFriend()">Add</button></div>${friends}</div>
+ <div class="card"><b>History</b>${hist}</div>`;
+}
+function setOpening(){const u=v('ob-u'),c=v('ob-c');if(u!=='')S.accounts.upi=+u;if(c!=='')S.accounts.cash=+c;save()}
+function addMoney(){const a=+v('ma');if(!a)return;S.tx.push({id:uid(),date:today(),type:v('mt'),amount:a,acc:v('mac'),cat:v('mc'),sub:v('ms'),note:v('mn')});save()}
+function addTransfer(){const a=+v('tam'),f=v('tf'),t=v('tto');if(!a||f===t)return;S.tx.push({id:uid(),date:today(),type:'transfer',amount:a,from:f,to:t});save()}
+function addFriend(){const n=v('fn').trim(),a=+v('fa');if(!n||!a)return;S.friends.push({id:uid(),name:n,amount:a,dir:v('fd'),settled:false});save()}
+function settle(id){S.friends.find(x=>x.id===id).settled=true;save()}
+
+/* ---------- Training ---------- */
+function pTrain(){
+ let h='';
+ if(!W){
+  h+=`<div class="card"><b>Start a workout</b><select id="rt"><option value="">Empty workout</option>${S.routines.map((r,i)=>`<option value="${i}">${esc(r.name)}</option>`).join('')}</select><button class="btn" onclick="startW()">Start</button></div>`;
+ }else{
+  h+=`<div class="card"><b>${esc(W.name)}</b> · <span id="wt">${fmt(Date.now()-W.start)}</span>
+  <div class="wrapg"><button class="btn ghost" onclick="rest(60)">Rest 60s</button><button class="btn ghost" onclick="rest(90)">Rest 90s</button><button class="btn ghost" onclick="rest(120)">Rest 2m</button><span id="rt2" class="mute"></span></div>
+  <input id="xn" placeholder="Exercise name"><div class="two"><input id="xw" type="number" placeholder="Weight kg"><input id="xr" type="number" placeholder="Reps"></div>
+  <div class="two"><input id="xd" type="number" placeholder="Distance km (optional)"><input id="xt" type="number" placeholder="Time sec (optional)"></div>
+  <div class="two"><input id="xi" type="number" min="1" max="10" placeholder="Intensity 1-10"><button class="btn ghost" onclick="addSet()">Add set</button></div>
+  <div id="pr" style="color:var(--ink);font-weight:600">${W.pr||''}</div>
+  ${W.exs.map(e=>`<div class="row"><b>${esc(e.name)}</b><span class="mute">${e.sets.map(s=>`${s.w}kg×${s.r}`).join(', ')}</span></div>`).join('')}
+  <div class="wrapg"><button class="btn" onclick="finishW()">Finish workout</button><button class="btn ghost" onclick="saveRoutine()">Save as routine</button></div></div>`;
+ }
+ h+=`<div class="card"><b>Progress: best weight</b>${[...new Set(S.workouts.flatMap(w=>w.exs.map(e=>e.name)))].map(n=>`<div class="row"><span>${esc(n)}</span><span>${bestW(n)} kg</span></div>`).join('')||'<p class="mute">No logs yet.</p>'}</div>`;
+ return h;
+}
+function startW(){const i=v('rt');const r=i===''?null:S.routines[+i];
+ W={name:r?r.name:'Workout',start:Date.now(),pr:'',exs:(r?r.exs:[]).map(n=>({name:n,sets:[]}))};render()}
+function rest(s){restEnd=Date.now()+s*1000;tick()}
+function addSet(){const n=v('xn').trim();if(!n||!W)return;
+ let e=W.exs.find(x=>x.name.toLowerCase()===n.toLowerCase());if(!e){e={name:n,sets:[]};W.exs.push(e)}
+ const s={w:+v('xw')||0,r:+v('xr')||0,d:+v('xd')||0,t:+v('xt')||0,i:+v('xi')||0};
+ W.pr=s.w>0&&s.w>bestW(n)?'🏆 New PR: '+s.w+' kg on '+n:'';
+ e.sets.push(s);render()}
+function finishW(){if(!W)return;S.workouts.push({id:uid(),date:today(),name:W.name,mins:Math.round((Date.now()-W.start)/60000),exs:W.exs.filter(e=>e.sets.length)});W=null;save()}
+function saveRoutine(){if(!W)return;const nm=prompt('Routine name',W.name)||W.name;S.routines.push({name:nm,exs:W.exs.map(e=>e.name)});save()}
+
+/* ---------- Sports ---------- */
+function pSports(){
+ return `<div class="card"><b>Log a session</b><div class="two"><select id="sp"><option>Padel</option><option>Pickleball</option><option>Cricket</option><option>Other</option></select><input id="sd" type="date" value="${today()}"></div>
+ <input id="sr" placeholder="Result / partners / score (optional)"><button class="btn" onclick="addSport()">Save & add to calendar</button></div>`+
+ (S.sports.slice().reverse().map(s=>`<div class="row"><span>${esc(s.date)} · ${esc(s.sport)} <span class="mute">${esc(s.result)}</span></span><button class="btn ghost" onclick="delBy('sports','${s.id}')">✕</button></div>`).join('')||'<p class="mute">No sessions yet.</p>');
+}
+function addSport(){const sp=v('sp'),d=v('sd');S.sports.push({id:uid(),date:d,sport:sp,result:v('sr')});S.events.push({id:uid(),date:d,time:'18:00',title:sp+' session',kind:'Sport session'});save()}
+
+/* ---------- Capture ---------- */
+function pCapture(){
+ return `<div class="card"><input id="cn" placeholder="Quick capture"><button class="btn" onclick="quickCap('cn')">Save</button></div>`+
+ S.notes.map(n=>`<div class="row"><span><input type="checkbox" ${n.done?'checked':''} onchange="togNote('${n.id}')"> ${esc(n.text)}</span><button class="btn ghost" onclick="delBy('notes','${n.id}')">✕</button></div>`).join('');
+}
+function quickCap(id){id=id||'qc';const el=document.getElementById(id);const t=el.value.trim();if(!t)return;S.notes.push({id:uid(),text:t,done:false});save()}
+function togNote(id){const n=S.notes.find(x=>x.id===id);n.done=!n.done;save()}
+
+/* ---------- Search ---------- */
+function pSearch(){return `<input placeholder="Search everything" oninput="document.getElementById('sres').innerHTML=searchHTML(this.value)"><div id="sres"></div>`}
+function searchHTML(q){q=q.trim().toLowerCase();if(!q)return '';const hit=s=>String(s||'').toLowerCase().includes(q);const out=[];
+ S.tx.forEach(t=>{if(hit(t.note)||hit(t.cat)||hit(t.sub))out.push(`Money: ${esc(t.cat)} ${inr(t.amount)} ${esc(t.note)}`)});
+ S.tasks.forEach(t=>{if(hit(t.text))out.push('Task: '+esc(t.text))});
+ S.events.forEach(e=>{if(hit(e.title))out.push('Event: '+esc(e.title)+' '+e.date)});
+ S.notes.forEach(n=>{if(hit(n.text))out.push('Capture: '+esc(n.text))});
+ S.workouts.forEach(w=>w.exs.forEach(e=>{if(hit(e.name))out.push('Workout: '+esc(e.name)+' '+w.date)}));
+ S.sports.forEach(s=>{if(hit(s.sport)||hit(s.result))out.push('Sport: '+esc(s.sport)+' '+s.date)});
+ return out.map(o=>`<div class="row">${o}</div>`).join('')||'<p class="mute">Nothing found.</p>'}
+
+/* ---------- Backup ---------- */
+function pBackup(){return syncCard()+`<div class="card"><b>Export everything</b><p class="mute">Download a full copy of your data.</p><button class="btn" onclick="exportData()">Download backup</button></div>
+ <div class="card"><b>Restore from backup</b><input type="file" accept="application/json" onchange="importData(this.files[0])"></div>`}
+function exportData(){const b=new Blob([JSON.stringify(S,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='siddhuos-backup-'+today()+'.json';a.click()}
+function importData(f){if(!f)return;const r=new FileReader();r.onload=()=>{try{S=JSON.parse(r.result);save()}catch(e){alert('Invalid backup file')}};r.readAsText(f)}
+
+/* ---------- Voice ---------- */
+function voice(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R){alert('Voice input is not supported in this browser.');return}
+ const r=new R();r.lang='en-IN';r.onresult=e=>handleVoice(e.results[0][0].transcript);r.start()}
+function handleVoice(t){t=t.toLowerCase();const m=t.match(/(\d[\d,]*)/);
+ if(/spent|expense|paid/.test(t)&&m){S.tx.push({id:uid(),date:today(),type:'expense',amount:+m[1].replace(/,/g,''),acc:/upi/.test(t)?'upi':'cash',cat:'Other',sub:'',note:t});save()}
+ else if(/add task/.test(t)){S.tasks.push({id:uid(),text:t.replace('add task','').trim(),done:false,date:'',pri:'None',cat:''});save()}
+ else alert('Heard: "'+t+'". Try "spent 250 on lunch on UPI" or "add task ...".')}
+
+/* ---------- Phase 2: Study hub ---------- */
+function pStudy(){
+ const rows=S.study.slice().sort((a,b)=>a.due.localeCompare(b.due)).map(s=>{const d=Math.ceil((new Date(s.due)-new Date(today()))/86400000);
+  return `<div class="row"><span><input type="checkbox" ${s.done?'checked':''} onchange="togBy('study','${s.id}')"> ${s.done?'<s>':''}${esc(s.title)}${s.done?'</s>':''} <span class="tag">${esc(s.type)}</span><br><span class="mute">${esc(s.module)} · due ${esc(s.due)} · ${s.done?'done':d<0?'overdue':d===0?'today':d+' day(s) left'}${s.group?' · group: '+esc(s.group):''}</span></span><button class="btn ghost" onclick="delBy('study','${s.id}')">✕</button></div>`}).join('')||'<p class="mute">Nothing due yet.</p>';
+ return `<div class="card"><b>Add to study hub</b><input id="st" placeholder="Title (e.g. Income Tax project, EIH viva)"><div class="two"><select id="sty"><option>Assignment</option><option>Exam</option><option>Viva</option><option>Presentation</option><option>Group project</option></select><input id="sdu" type="date" value="${today()}"></div><div class="two"><input id="smo" placeholder="Module / subject"><input id="sgr" placeholder="Group members (optional)"></div><button class="btn" onclick="addStudy()">Add (also adds to calendar and tasks)</button></div>${rows}`;
+}
+function addStudy(){const t=v('st').trim(),d=v('sdu');if(!t||!d)return;const ty=v('sty');
+ S.study.push({id:uid(),title:t,type:ty,due:d,module:v('smo'),group:v('sgr'),done:false});
+ S.events.push({id:uid(),date:d,time:'09:00',title:ty+': '+t,kind:'Study deadline'});
+ S.tasks.push({id:uid(),text:ty+': '+t,done:false,date:d,pri:'High',cat:'Study'});save()}
+function togBy(list,id){const x=S[list].find(i=>i.id===id);x.done=!x.done;save()}
+
+/* ---------- Phase 2: Tournament organiser ---------- */
+function pTourney(){
+ const T=S.tourney;
+ const standings=T.teams.map(tm=>{let w=0,l=0,pd=0;T.matches.filter(m=>m.played).forEach(m=>{const mine=m.a===tm?m.sa:m.b===tm?m.sb:null;if(mine===null)return;const theirs=m.a===tm?m.sb:m.sa;if(mine>theirs)w++;else if(mine<theirs)l++;pd+=mine-theirs});return{tm,w,l,pd}}).sort((x,y)=>y.w-x.w||y.pd-x.pd);
+ return `<div class="card"><b>Teams / players</b><div class="wrapg"><input id="tmn" placeholder="Team or player name" style="flex:1"><button class="btn ghost" onclick="addTeam()">Add</button></div><div class="mute">${T.teams.map(esc).join(', ')||'No teams yet.'}</div>
+ <div class="wrapg"><button class="btn" onclick="genRR()">Generate round robin</button><button class="btn ghost" onclick="resetT()">Clear tournament</button></div></div>
+ <div class="card"><b>Standings</b>${standings.map((s,i)=>`<div class="row"><span>${i+1}. ${esc(s.tm)}</span><span class="mute">W${s.w} L${s.l} · diff ${s.pd>0?'+':''}${s.pd}</span></div>`).join('')||'<p class="mute">Add teams first.</p>'}</div>
+ <div class="card"><b>Matches</b>${T.matches.map(m=>`<div class="row"><span>${esc(m.a)} vs ${esc(m.b)}</span>${m.played?`<span>${m.sa} - ${m.sb}</span>`:`<span class="wrapg"><input id="s1-${m.id}" type="number" style="width:70px"><input id="s2-${m.id}" type="number" style="width:70px"><button class="btn ghost" onclick="score('${m.id}')">Save</button></span>`}</div>`).join('')||'<p class="mute">No matches yet.</p>'}</div>`;
+}
+function addTeam(){const n=v('tmn').trim();if(!n)return;S.tourney.teams.push(n);save()}
+function genRR(){const t=S.tourney.teams;S.tourney.matches=[];let k=0;for(let i=0;i<t.length;i++)for(let j=i+1;j<t.length;j++)S.tourney.matches.push({id:'m'+(k++)+uid(),a:t[i],b:t[j],played:false,sa:0,sb:0});save()}
+function score(id){const m=S.tourney.matches.find(x=>x.id===id);const a=v('s1-'+id),b=v('s2-'+id);if(a===''||b==='')return;m.sa=+a;m.sb=+b;m.played=true;save()}
+function resetT(){if(confirm('Clear all teams and matches?')){S.tourney={teams:[],matches:[]};save()}}
+
+/* ---------- Phase 2: Shopping, subscriptions, wishlist ---------- */
+function pShop(){return `<div class="card"><b>Shopping list</b><div class="wrapg"><input id="shn" placeholder="Item" style="flex:1"><input id="shq" placeholder="Qty" style="width:80px"><button class="btn" onclick="addShop()">Add</button></div></div>`+(S.shop.map(i=>`<div class="row"><span><input type="checkbox" ${i.done?'checked':''} onchange="togBy('shop','${i.id}')"> ${i.done?'<s>':''}${esc(i.name)}${i.done?'</s>':''} <span class="mute">${esc(i.qty)}</span></span><button class="btn ghost" onclick="delBy('shop','${i.id}')">✕</button></div>`).join('')||'<p class="mute">List is empty.</p>')}
+function addShop(){const n=v('shn').trim();if(!n)return;S.shop.push({id:uid(),name:n,qty:v('shq'),done:false});save()}
+
+function pSubs(){const monthly=S.subs.reduce((s,x)=>s+(x.cycle==='Yearly'?x.amount/12:x.amount),0);
+ return `<div class="card"><b>Subscriptions</b><h3 style="margin:4px 0">${inr(monthly)} / month</h3><input id="sbn" placeholder="Service name"><div class="two"><input id="sba" type="number" placeholder="Amount ₹"><select id="sbc"><option>Monthly</option><option>Yearly</option></select></div><input id="sbd" type="date" value="${today()}"><button class="btn" onclick="addSub()">Add subscription</button></div>`+
+ S.subs.slice().sort((a,b)=>a.next.localeCompare(b.next)).map(x=>`<div class="row"><span>${esc(x.name)} <span class="mute">${x.cycle} · renews ${esc(x.next)}</span></span><span>${inr(x.amount)} <button class="btn ghost" onclick="delBy('subs','${x.id}')">✕</button></span></div>`).join('')||'<p class="mute">No subscriptions.</p>';
+}
+function addSub(){const n=v('sbn').trim(),a=+v('sba');if(!n||!a)return;S.subs.push({id:uid(),name:n,amount:a,cycle:v('sbc'),next:v('sbd')});save()}
+
+function pWish(){const rank={High:0,Medium:1,Low:2};
+ return `<div class="card"><b>Wishlist</b><input id="wn" placeholder="What do you want?"><div class="two"><input id="wp" type="number" placeholder="Price ₹"><select id="wpr"><option>High</option><option>Medium</option><option>Low</option></select></div><div class="two"><select id="wt2"><option>Buy</option><option>Experience</option></select><input id="wl" placeholder="Link (optional)"></div><button class="btn" onclick="addWish()">Add</button></div>`+
+ S.wish.slice().sort((a,b)=>rank[a.pri]-rank[b.pri]).map(w=>`<div class="row"><span>${esc(w.name)} <span class="tag">${esc(w.pri)}</span> <span class="mute">${esc(w.kind)}</span>${w.link?` <a href="${esc(w.link)}" target="_blank" rel="noopener" style="color:var(--accent)">link</a>`:''}</span><span>${w.price?inr(w.price):''} <button class="btn ghost" onclick="delBy('wish','${w.id}')">✕</button></span></div>`).join('')||'<p class="mute">Nothing on the wishlist.</p>';
+}
+function addWish(){const n=v('wn').trim();if(!n)return;S.wish.push({id:uid(),name:n,price:+v('wp')||0,pri:v('wpr'),kind:v('wt2'),link:v('wl').trim()});save()}
+
+/* ---------- Phase 2: Goals with milestones ---------- */
+function goalPct(g){if(g.auto)g.cur=bestW(g.auto);if(g.ms&&g.ms.length)return Math.round(g.ms.filter(m=>m.done).length/g.ms.length*100);return Math.min(100,Math.round((g.cur||0)/g.target*100))}
+function pGoals(){
+ return `<div class="card"><b>New goal</b><input id="gn" placeholder="Goal (e.g. Save for a laptop, Bench 80 kg)"><div class="two"><input id="gt" type="number" placeholder="Target number"><input id="ga" placeholder="Auto-track exercise (optional)"></div><button class="btn" onclick="addGoal()">Add goal</button></div>`+
+ S.goals.map(g=>{const p=goalPct(g);return `<div class="card"><div class="row"><b>${esc(g.name)}</b><span>${p}%</span></div><div class="bar"><i style="width:${p}%"></i></div>
+ ${g.auto?`<div class="mute">Auto from ${esc(g.auto)}: ${g.cur} of ${g.target}</div>`:`<div class="wrapg"><input id="gc-${g.id}" type="number" placeholder="Current value" style="width:160px"><button class="btn ghost" onclick="setCur('${g.id}')">Update</button></div>`}
+ ${(g.ms||[]).map(m=>`<div class="row"><span><input type="checkbox" ${m.done?'checked':''} onchange="togMs('${g.id}','${m.id}')"> ${m.done?'<s>':''}${esc(m.text)}${m.done?'</s>':''}</span><button class="btn ghost" onclick="delMs('${g.id}','${m.id}')">✕</button></div>`).join('')}
+ <div class="wrapg"><input id="mn-${g.id}" placeholder="Add milestone" style="flex:1"><button class="btn ghost" onclick="addMs('${g.id}')">Add</button><button class="btn ghost" onclick="delBy('goals','${g.id}')">Delete goal</button></div></div>`}).join('')||'<p class="mute">No goals yet.</p>';
+}
+function addGoal(){const n=v('gn').trim();if(!n)return;S.goals.push({id:uid(),name:n,target:+v('gt')||100,cur:0,auto:v('ga').trim(),ms:[]});save()}
+function setCur(id){const g=S.goals.find(x=>x.id===id);const n=v('gc-'+id);if(n==='')return;g.cur=+n;save()}
+function addMs(id){const t=v('mn-'+id).trim();if(!t)return;const g=S.goals.find(x=>x.id===id);g.ms.push({id:uid(),text:t,done:false});save()}
+function togMs(gid,mid){const m=S.goals.find(x=>x.id===gid).ms.find(x=>x.id===mid);m.done=!m.done;save()}
+function delMs(gid,mid){const g=S.goals.find(x=>x.id===gid);g.ms=g.ms.filter(x=>x.id!==mid);save()}
+
+/* ---------- Sync (Supabase, email link) ---------- */
+const SB_URL='https://gdnigrwfjoavuiiqerum.supabase.co';
+const SB_KEY='sb_publishable_jLYF32Q1xim8CDmQnQaMgQ_D6f0AP2-';
+const SB=(window.supabase&&SB_URL.startsWith('https://'))?window.supabase.createClient(SB_URL,SB_KEY):null;
+let USER=null,syncMsg='',pushT=null;
+function loginView(){return `<div class="card"><b>Sign in to SiddhuOS</b><p class="mute">Enter your email and we'll send a sign-in link. Your phone and laptop will open the same data.</p><input id="em" type="email" placeholder="you@example.com"><button class="btn" onclick="sendLink()">Email me a link</button><p class="mute">${esc(syncMsg)}</p></div>`}
+async function sendLink(){const e=v('em').trim();if(!e)return;const r=await SB.auth.signInWithOtp({email:e,options:{emailRedirectTo:location.href.split('#')[0]}});syncMsg=r.error?'Error: '+r.error.message:'Link sent. Open it on this device.';render()}
+async function initSync(){
+ if(!SB){render();return}
+ SB.auth.onAuthStateChange((ev,s)=>{if(ev==='SIGNED_IN'||ev==='SIGNED_OUT'){USER=s?s.user:null;if(USER)pullCloud();else render()}});
+ const r=await SB.auth.getSession();USER=r.data.session?r.data.session.user:null;
+ if(USER)pullCloud();else render();
+}
+async function pullCloud(){
+ if(!USER)return;syncMsg='Syncing…';
+ const r=await SB.from('user_data').select('data').eq('user_id',USER.id).maybeSingle();
+ if(r.error){syncMsg='Sync error: '+r.error.message;render();return}
+ const cloud=r.data&&r.data.data;
+ if(cloud&&cloud.updated&&(!S.updated||cloud.updated>S.updated)){S=cloud;localStorage.setItem(KEY,JSON.stringify(S));syncMsg='Loaded from cloud'}
+ else{await pushCloud()}
+ ['study','shop','subs','wish'].forEach(k=>S[k]=S[k]||[]);S.tourney=S.tourney||{teams:[],matches:[]};S.goals.forEach(g=>g.ms=g.ms||[]);
+ render();
+}
+async function pushCloud(){if(!USER||!SB)return;const r=await SB.from('user_data').upsert({user_id:USER.id,data:S});syncMsg=r.error?'Sync error: '+r.error.message:'Saved to cloud at '+new Date().toLocaleTimeString()}
+function signOut(){if(SB)SB.auth.signOut()}
+function syncCard(){return `<div class="card"><b>Sync</b><p class="mute">${!SB?'Not set up yet: add your Supabase URL and key at the top of the file.':USER?'Signed in as '+esc(USER.email)+'. '+esc(syncMsg):'Not signed in.'}</p>${USER?'<button class="btn ghost" onclick="signOut()">Sign out</button>':''}</div>`}
+
+/* ---------- Shell ---------- */
+const VIEWS={today:pToday,calendar:pCal,tasks:pTasks,money:pMoney,train:pTrain,sports:pSports,study:pStudy,tourney:pTourney,shop:pShop,subs:pSubs,wish:pWish,goals:pGoals,capture:pCapture,search:pSearch,backup:pBackup};
+function sidebar(){
+ const m=today().slice(0,7),pad=S.sports.filter(s=>s.date.startsWith(m)).length;
+ const owed=S.friends.filter(f=>!f.settled).reduce((s,f)=>s+(f.dir==='owed'?f.amount:-f.amount),0);
+ return `<div class="card"><b>Padel & Pickleball</b><div class="mute">${pad} session(s) this month</div><button class="btn" onclick="go('sports')">Open tracker</button></div>
+ <div class="card"><b>Friends balance</b><div>${owed>=0?'You are owed ':'You owe '}${inr(Math.abs(owed))}</div></div>
+ <div class="card"><b>Quick capture</b><input id="qc" placeholder="Jot it down"><button class="btn ghost" onclick="quickCap()">Save</button></div>`;
+}
+function render(){
+ applyTheme();
+ document.getElementById('pills').innerHTML=PAGES.map(([k,l])=>`<button class="${k===page?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
+ document.getElementById('drawer').innerHTML='<b>SiddhuOS</b><hr>'+PAGES.map(([k,l])=>`<button onclick="go('${k}')">${l}</button>`).join('');
+ document.getElementById('side').innerHTML=sidebar();
+ document.getElementById('view').innerHTML=(SB&&!USER)?loginView():VIEWS[page]();
+}
+function tick(){
+ const w=document.getElementById('wt');if(w&&W)w.textContent=fmt(Date.now()-W.start);
+ const r=document.getElementById('rt2');
+ if(r){const left=Math.max(0,Math.round((restEnd-Date.now())/1000));r.textContent=restEnd?(left>0?'Rest '+left+'s':'Rest done'):''}
+}
+setInterval(tick,1000);
+initSync();
+</script>
+</body></html>
